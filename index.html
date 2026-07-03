@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Extractor de Imágenes de PDF Profesional</title>
+    
+    <!-- Tipografía Google Fonts: IBM Plex Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons para una iconografía moderna -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Biblioteca JSZip para empaquetar las imágenes extraídas -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Biblioteca PDF.js de Mozilla para decodificar el PDF localmente -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    
+    <script>
+        // Configurar la ruta del worker de PDF.js para que use un CDN estable
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+    
+    <style>
+        /* Aplicar la fuente de manera global */
+        body {
+            font-family: 'IBM Plex Mono', monospace;
+        }
+        
+        /* Animaciones personalizadas sin rotación */
+        .fade-in {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ═══════════════════════════════════════════
+           GOOGLE TOGGLE SWITCH - Estilos personalizados
+           ═══════════════════════════════════════════ */
+        .google-toggle-wrapper {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .google-toggle-track {
+            position: relative;
+            width: 42px;
+            height: 22px;
+            border-radius: 11px;
+            background-color: #3b3b3f;
+            border: 1.5px solid #5a5a5e;
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            flex-shrink: 0;
+        }
+
+        .google-toggle-wrapper.active .google-toggle-track {
+            background-color: #f97316;
+            border-color: #f97316;
+        }
+
+        .google-toggle-thumb {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background-color: #e8e8e8;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.4), 0 1px 2px rgba(0,0,0,0.3);
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .google-toggle-wrapper.active .google-toggle-thumb {
+            left: 22px;
+            background-color: #ffffff;
+            box-shadow: 0 1px 4px rgba(249, 115, 22, 0.5), 0 1px 2px rgba(0,0,0,0.3);
+        }
+
+        .google-toggle-wrapper:hover .google-toggle-track {
+            border-color: #f97316;
+            background-color: #4a4a4e;
+        }
+
+        .google-toggle-wrapper.active:hover .google-toggle-track {
+            background-color: #fb923c;
+        }
+
+        /* Efecto ripple sutil al activar */
+        .google-toggle-track::after {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 15px;
+            background: transparent;
+            transition: background 0.3s ease;
+        }
+
+        .google-toggle-wrapper.active .google-toggle-track::after {
+            background: radial-gradient(circle at center, rgba(249,115,22,0.15) 0%, transparent 70%);
+        }
+    </style>
+</head>
+<body class="bg-black text-neutral-200 min-h-screen flex flex-col selection:bg-orange-600 selection:text-white">
+
+    <!-- Encabezado / Navbar -->
+    <header class="border-b border-neutral-900 bg-neutral-950/90 backdrop-blur sticky top-0 z-50">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+            <div class="flex items-center space-x-3">
+                <div class="bg-orange-600 p-2.5 rounded-lg shadow-lg shadow-orange-600/10 flex items-center justify-center">
+                    <i data-lucide="file-image" class="w-6 h-6 text-black stroke-[2.5]"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg tracking-tight text-orange-500">PDF Image Extractor</h1>
+                    <p class="text-[10px] text-neutral-500 font-medium uppercase tracking-wider">Extracción múltiple y metadatos para IA</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2">
+                <span class="flex h-2 w-2 relative">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span>
+                    <span class="relative inline-flex rounded-full h-2 w-2 bg-orange-500"></span>
+                </span>
+                <span class="text-[10px] text-neutral-400 font-bold uppercase tracking-wider bg-neutral-900 px-2 py-1 rounded border border-neutral-800">Local & Privado</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenido Principal -->
+    <main class="flex-grow max-w-6xl w-full mx-auto px-4 py-8 flex flex-col justify-start">
+
+        <!-- ═══════════════════════════════════════════
+             BARRA DE OPCIONES - Toggle Footer
+             ═══════════════════════════════════════════ -->
+        <div id="optionsBar" class="bg-neutral-950 border border-neutral-800 rounded-xl p-4 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 fade-in">
+            <div class="flex items-center gap-3">
+                <div class="p-2 rounded-lg bg-neutral-900 text-orange-500 border border-neutral-800">
+                    <i data-lucide="settings" class="w-4 h-4"></i>
+                </div>
+                <span class="text-[11px] font-semibold text-neutral-300 uppercase tracking-wider">Opciones de extracción</span>
+            </div>
+
+            <!-- Toggle estilo Google para activar/desactivar el footer -->
+            <label id="footerToggle" class="google-toggle-wrapper active" title="Activar o desactivar el pie de página con metadatos (página y nombre del documento)">
+                <span class="text-[10px] text-neutral-400 font-medium uppercase tracking-wider">Footer IA</span>
+                <div class="google-toggle-track">
+                    <div class="google-toggle-thumb"></div>
+                </div>
+            </label>
+        </div>
+
+        <!-- Tarjeta de Arrastre y Soltar Archivo (Soporta múltiples archivos) -->
+        <div id="dropZone" class="border-2 border-dashed border-neutral-800 hover:border-orange-500 bg-neutral-950 hover:bg-neutral-900/40 transition-all duration-300 rounded-xl p-8 md:p-12 text-center cursor-pointer group shadow-2xl">
+            <input type="file" id="fileInput" accept=".pdf" class="hidden" multiple />
+            <div class="max-w-md mx-auto flex flex-col items-center">
+                <div class="w-16 h-16 rounded-xl bg-neutral-900 flex items-center justify-center text-neutral-500 group-hover:text-orange-500 group-hover:bg-orange-950/10 transition-colors duration-300 mb-6 border border-neutral-800 group-hover:border-orange-500/30">
+                    <i data-lucide="files" class="w-8 h-8"></i>
+                </div>
+                <h3 class="text-sm font-bold text-neutral-200 mb-2 uppercase tracking-wide">Sube uno o varios archivos PDF</h3>
+                <p class="text-xs text-neutral-500 mb-6">Arrastra y suelta tus documentos aquí o haz clic para buscarlos</p>
+                <div class="inline-flex items-center px-4 py-2 rounded-lg bg-neutral-900 text-neutral-300 text-[11px] font-bold uppercase tracking-wider group-hover:bg-neutral-800 border border-neutral-800 group-hover:border-orange-500 transition-colors">
+                    Examinar Archivos
+                </div>
+                <span class="text-[10px] text-neutral-600 mt-4 block">Las imágenes extraídas incluirán un footer con su origen para facilitar la lectura por IA.</span>
+            </div>
+        </div>
+
+        <!-- Alertas de estado y procesamiento -->
+        <div id="statusCard" class="hidden mt-6 bg-neutral-950 border border-neutral-900 rounded-xl p-6 shadow-2xl fade-in">
+            <!-- Archivo cargado info -->
+            <div class="flex items-center justify-between border-b border-neutral-900 pb-4 mb-4">
+                <div class="flex items-center space-x-3">
+                    <div class="bg-neutral-900 p-2.5 rounded-lg text-orange-500 border border-neutral-800">
+                        <i data-lucide="layers" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h4 id="pdfFileName" class="text-xs font-bold text-neutral-200 truncate max-w-xs md:max-w-md">Procesando cola de archivos...</h4>
+                        <p id="pdfFileSize" class="text-[11px] text-neutral-500">0 Archivos en cola</p>
+                    </div>
+                </div>
+                <button id="cancelBtn" class="text-[10px] font-bold text-neutral-400 hover:text-red-500 uppercase tracking-wider transition-colors px-3 py-1.5 rounded-lg hover:bg-neutral-900 border border-neutral-900 flex items-center gap-1.5">
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i> Cancelar
+                </button>
+            </div>
+
+            <!-- Procesador / Barra de progreso -->
+            <div id="progressSection" class="space-y-3">
+                <div class="flex justify-between items-center text-xs">
+                    <span id="progressText" class="text-neutral-300 flex items-center gap-2">
+                        <span class="inline-block w-2.5 h-2.5 rounded-full bg-orange-500 animate-pulse"></span>
+                        Preparando archivos...
+                    </span>
+                    <span id="progressPercent" class="font-bold text-orange-500">0%</span>
+                </div>
+                <div class="w-full bg-neutral-900 h-2 rounded-full overflow-hidden border border-neutral-800/50">
+                    <div id="progressBar" class="bg-orange-500 h-full w-0 transition-all duration-150 rounded-full"></div>
+                </div>
+            </div>
+
+            <!-- Resumen de resultados (Listo para descargar) -->
+            <div id="resultsSummary" class="hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mt-2">
+                <div class="flex items-center space-x-3">
+                    <div class="bg-neutral-900 p-2.5 rounded-lg text-orange-500 border border-neutral-800">
+                        <i data-lucide="smile" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h4 class="text-xs font-bold text-neutral-200 uppercase tracking-wide">¡Proceso Completado!</h4>
+                        <p id="imagesCountText" class="text-[11px] text-neutral-500">Se encontraron 0 imágenes en total.</p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button id="resetBtn" class="px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 font-bold text-[10px] uppercase tracking-wider rounded-lg transition-all border border-neutral-800 flex items-center justify-center gap-1.5">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i> Procesar Más
+                    </button>
+                    <button id="downloadZipBtn" class="flex-grow sm:flex-grow-0 px-4 py-2.5 bg-orange-600 hover:bg-orange-500 text-black font-bold text-[10px] uppercase tracking-wider rounded-lg transition-all shadow-lg shadow-orange-600/10 flex items-center justify-center gap-2">
+                        <i data-lucide="download-cloud" class="w-4 h-4 text-black stroke-[2.5]"></i> Descargar Todo en .ZIP
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Cuadrícula de Previsualización de Imágenes -->
+        <section id="previewSection" class="hidden mt-8 space-y-4 fade-in">
+            <div class="flex items-center justify-between border-b border-neutral-900 pb-2">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-neutral-500 flex items-center gap-2">
+                    <i data-lucide="image" class="w-4 h-4"></i> Galería de Imágenes Extraídas
+                </h3>
+                <span id="footerStatusBadge" class="text-[10px] text-orange-500 font-medium flex items-center gap-1">
+                    <i data-lucide="circle-check" class="w-3 h-3"></i> Footer IA activo
+                </span>
+            </div>
+            
+            <div id="imagesGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <!-- Se inyecta dinámicamente con JavaScript -->
+            </div>
+        </section>
+
+        <!-- No hay imágenes encontradas en el documento actual -->
+        <div id="noImagesAlert" class="hidden mt-6 bg-neutral-950 border border-neutral-900 rounded-xl p-8 text-center">
+            <div class="w-12 h-12 bg-neutral-900 rounded-xl flex items-center justify-center text-orange-500 mx-auto mb-3 border border-neutral-800">
+                <i data-lucide="alert-circle" class="w-6 h-6"></i>
+            </div>
+            <h4 class="text-neutral-200 font-bold text-xs uppercase tracking-wide mb-1">No se detectaron imágenes</h4>
+            <p class="text-[11px] text-neutral-500 max-w-md mx-auto">Los PDFs cargados parecen no contener elementos de imagen nativos extraíbles en este formato local.</p>
+            <button id="resetAlertBtn" class="mt-4 px-3 py-1.5 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 font-bold text-[10px] uppercase tracking-wider rounded-lg transition-all border border-neutral-800">
+                Volver a intentar
+            </button>
+        </div>
+
+    </main>
+
+    <!-- Pie de página -->
+    <footer class="border-t border-neutral-900 bg-neutral-950 py-6 mt-12 text-neutral-600">
+        <div class="max-w-6xl mx-auto px-4 flex flex-col md:flex-row justify-between items-center gap-4 text-[10px]">
+            <p>© 2026 PDF Image Extractor. Todos los derechos reservados.</p>
+            <div class="flex space-x-6">
+                <span class="flex items-center gap-1.5"><i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Procesamiento Local</span>
+                <span class="flex items-center gap-1.5"><i data-lucide="code" class="w-3.5 h-3.5"></i> Sin servidores externos</span>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Notificaciones flotantes estilo Toast (Color Naranja) -->
+    <div id="toast" class="fixed bottom-6 right-6 z-50 bg-neutral-950 border border-neutral-800 text-neutral-200 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 max-w-sm pointer-events-none opacity-0 translate-y-2 transition-all duration-300">
+        <div class="p-1.5 rounded-lg bg-neutral-900 text-orange-500 border border-neutral-800" id="toastIconContainer">
+            <i data-lucide="info" class="w-4 h-4" id="toastIcon"></i>
+        </div>
+        <p id="toastMessage" class="text-xs font-semibold">Mensaje de notificación</p>
+    </div>
+
+    <!-- Script de control de la aplicación -->
+    <script>
+        // Inicializar los iconos de Lucide
+        lucide.createIcons();
+
+        // Referencias del DOM
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const statusCard = document.getElementById('statusCard');
+        const pdfFileName = document.getElementById('pdfFileName');
+        const pdfFileSize = document.getElementById('pdfFileSize');
+        const progressSection = document.getElementById('progressSection');
+        const progressText = document.getElementById('progressText');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressBar = document.getElementById('progressBar');
+        const resultsSummary = document.getElementById('resultsSummary');
+        const imagesCountText = document.getElementById('imagesCountText');
+        const downloadZipBtn = document.getElementById('downloadZipBtn');
+        const previewSection = document.getElementById('previewSection');
+        const imagesGrid = document.getElementById('imagesGrid');
+        const cancelBtn = document.getElementById('cancelBtn');
+        const noImagesAlert = document.getElementById('noImagesAlert');
+        const resetBtn = document.getElementById('resetBtn');
+        const resetAlertBtn = document.getElementById('resetAlertBtn');
+
+        // ═══════════════════════════════════════════
+        // TOGGLE FOOTER - Referencias y estado
+        // ═══════════════════════════════════════════
+        const footerToggle = document.getElementById('footerToggle');
+        let footerEnabled = true; // Estado inicial: activado
+
+        footerToggle.addEventListener('click', () => {
+            footerEnabled = !footerEnabled;
+            footerToggle.classList.toggle('active', footerEnabled);
+            
+            if (footerEnabled) {
+                showToast("Footer de metadatos activado — las imágenes incluirán origen y número de página", 'info');
+            } else {
+                showToast("Footer de metadatos desactivado — las imágenes se extraerán limpias sin texto adicional", 'info');
+            }
+        });
+
+        // Estado global de la sesión
+        let extractedImages = []; // Colección de imágenes {id, dataUrl, name, width, height, page, pdfName}
+        let currentProcessActive = false;
+        let cancelRequested = false;
+
+        // Mostrar un mensaje de notificación flotante (Toast)
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toastMessage');
+            const toastIconContainer = document.getElementById('toastIconContainer');
+            
+            toastMessage.textContent = message;
+
+            if (type === 'success') {
+                toastIconContainer.className = 'p-1.5 rounded-lg bg-neutral-900 text-orange-500 border border-neutral-800';
+                toastIconContainer.innerHTML = '<i data-lucide="check" class="w-4 h-4"></i>';
+            } else if (type === 'error') {
+                toastIconContainer.className = 'p-1.5 rounded-lg bg-neutral-900 text-red-500 border border-neutral-800';
+                toastIconContainer.innerHTML = '<i data-lucide="alert-circle" class="w-4 h-4"></i>';
+            } else {
+                toastIconContainer.className = 'p-1.5 rounded-lg bg-neutral-900 text-orange-500 border border-neutral-800';
+                toastIconContainer.innerHTML = '<i data-lucide="info" class="w-4 h-4"></i>';
+            }
+            
+            lucide.createIcons({attrs: {class: 'w-4 h-4'}});
+
+            // Activar animación
+            toast.classList.remove('opacity-0', 'translate-y-2');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', 'translate-y-2');
+            }, 4000);
+        }
+
+        // Manejadores de Drag & Drop
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                dropZone.classList.add('border-orange-500', 'bg-neutral-900/45', 'scale-[1.01]');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('border-orange-500', 'bg-neutral-900/45', 'scale-[1.01]');
+            }, false);
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if (files && files.length > 0) handleFiles(files);
+        });
+
+        dropZone.addEventListener('click', () => {
+            fileInput.click();
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            const files = e.target.files;
+            if (files && files.length > 0) handleFiles(files);
+        });
+
+        // Cancelar el procesamiento actual
+        cancelBtn.addEventListener('click', () => {
+            if (currentProcessActive) {
+                cancelRequested = true;
+                showToast("Cancelando cola de archivos...", "info");
+            } else {
+                resetUI();
+            }
+        });
+
+        resetBtn.addEventListener('click', resetUI);
+        resetAlertBtn.addEventListener('click', resetUI);
+
+        // Formatear tamaño del archivo de forma amigable
+        function formatBytes(bytes, decimals = 2) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const dm = decimals < 0 ? 0 : decimals;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+        }
+
+        // Procesar la colección de archivos seleccionados
+        async function handleFiles(files) {
+            // Filtrar solo los que sean PDF
+            const pdfFiles = Array.from(files).filter(file => file.type === 'application/pdf' || file.name.endsWith('.pdf'));
+
+            if (pdfFiles.length === 0) {
+                showToast('Por favor, selecciona archivos PDF válidos.', 'error');
+                return;
+            }
+
+            resetUI();
+            
+            statusCard.classList.remove('hidden');
+            progressSection.classList.remove('hidden');
+            dropZone.classList.add('hidden');
+
+            pdfFileName.textContent = `Procesando ${pdfFiles.length} documento(s) PDF...`;
+            let totalBytes = pdfFiles.reduce((acc, file) => acc + file.size, 0);
+            pdfFileSize.textContent = `${pdfFiles.length} archivos | Total: ${formatBytes(totalBytes)}`;
+
+            currentProcessActive = true;
+            cancelRequested = false;
+            extractedImages = [];
+
+            // Leer secuencialmente todos los PDFs de la cola
+            for (let index = 0; index < pdfFiles.length; index++) {
+                if (cancelRequested) break;
+                
+                const file = pdfFiles[index];
+                const cleanBaseName = file.name.replace(/\.[^/.]+$/, ""); // Nombre sin .pdf
+                
+                updateProgress(
+                    Math.round((index / pdfFiles.length) * 100), 
+                    `Leyendo archivo ${index + 1}/${pdfFiles.length}: "${file.name}"`
+                );
+
+                try {
+                    const typedarray = await readFileAsArrayBuffer(file);
+                    await processSinglePDF(typedarray, cleanBaseName, index + 1, pdfFiles.length);
+                } catch (err) {
+                    console.error(`Error procesando el PDF "${file.name}":`, err);
+                    showToast(`Error al procesar "${file.name}"`, 'error');
+                }
+            }
+
+            // Fin del procesamiento total
+            currentProcessActive = false;
+            progressSection.classList.add('hidden');
+
+            if (cancelRequested) {
+                showToast("Procesamiento cancelado por el usuario.", "info");
+                resetUI();
+                return;
+            }
+
+            if (extractedImages.length > 0) {
+                pdfFileName.textContent = `¡Procesamiento finalizado!`;
+                imagesCountText.textContent = `Se extrajo un total acumulado de ${extractedImages.length} imágenes con metadatos de ${pdfFiles.length} documento(s).`;
+                resultsSummary.classList.remove('hidden');
+                previewSection.classList.remove('hidden');
+                
+                // Actualizar el badge de estado del footer en la galería
+                updateFooterBadge();
+
+                const footerMsg = footerEnabled 
+                    ? `¡Extracción completada! ${extractedImages.length} imágenes con footer.` 
+                    : `¡Extracción completada! ${extractedImages.length} imágenes limpias (sin footer).`;
+                
+                showToast(footerMsg, 'success');
+            } else {
+                noImagesAlert.classList.remove('hidden');
+                showToast(`No se detectaron imágenes válidas en la cola.`, 'info');
+            }
+        }
+
+        // Helper para leer archivo local usando promesas
+        function readFileAsArrayBuffer(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => resolve(new Uint8Array(e.target.result));
+                reader.onerror = (err) => reject(err);
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // Función de reset para comenzar de nuevo
+        function resetUI() {
+            extractedImages = [];
+            currentProcessActive = false;
+            cancelRequested = false;
+            
+            imagesGrid.innerHTML = '';
+            previewSection.classList.add('hidden');
+            resultsSummary.classList.add('hidden');
+            statusCard.classList.add('hidden');
+            noImagesAlert.classList.add('hidden');
+            dropZone.classList.remove('hidden');
+            fileInput.value = '';
+
+            progressBar.style.width = '0%';
+            progressPercent.textContent = '0%';
+        }
+
+        // Actualizar el badge de estado del footer en la galería
+        function updateFooterBadge() {
+            const badge = document.getElementById('footerStatusBadge');
+            if (footerEnabled) {
+                badge.className = 'text-[10px] text-orange-500 font-medium flex items-center gap-1';
+                badge.innerHTML = '<i data-lucide="circle-check" class="w-3 h-3"></i> Footer IA activo';
+            } else {
+                badge.className = 'text-[10px] text-neutral-500 font-medium flex items-center gap-1';
+                badge.innerHTML = '<i data-lucide="eye-off" class="w-3 h-3"></i> Footer desactivado';
+            }
+            lucide.createIcons({attrs: {class: 'w-3 h-3'}});
+        }
+
+        // Procesar un archivo PDF individual y extraer sus imágenes
+        async function processSinglePDF(pdfData, pdfName, fileIndex, totalFiles) {
+            try {
+                const loadingTask = pdfjsLib.getDocument({data: pdfData});
+                const pdf = await loadingTask.promise;
+                const totalPages = pdf.numPages;
+
+                let localImagesCount = 0;
+
+                for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+                    if (cancelRequested) return;
+
+                    // Progreso refinado de la cola de archivos y páginas
+                    const totalSteps = totalFiles * 100;
+                    const basePercent = ((fileIndex - 1) / totalFiles) * 100;
+                    const pagePercent = (pageNum / totalPages) * (100 / totalFiles);
+                    const absolutePercent = Math.round(basePercent + pagePercent);
+
+                    updateProgress(
+                        absolutePercent, 
+                        `Doc ${fileIndex}/${totalFiles} [Pág ${pageNum}/${totalPages}]: "${pdfName}"`
+                    );
+
+                    const page = await pdf.getPage(pageNum);
+                    const operatorList = await page.getOperatorList();
+                    const commonObjs = page.commonObjs;
+                    const objs = page.objs;
+
+                    for (let i = 0; i < operatorList.fnArray.length; i++) {
+                        const fn = operatorList.fnArray[i];
+                        
+                        if (fn === pdfjsLib.OPS.paintImageXObject || fn === pdfjsLib.OPS.paintInlineImageXObject) {
+                            const imgKey = operatorList.argsArray[i][0];
+                            let imgObj = null;
+
+                            try {
+                                if (fn === pdfjsLib.OPS.paintImageXObject) {
+                                    if (objs && objs.has(imgKey)) {
+                                        imgObj = objs.get(imgKey);
+                                    } else if (commonObjs && commonObjs.has(imgKey)) {
+                                        imgObj = commonObjs.get(imgKey);
+                                    }
+                                } else {
+                                    imgObj = operatorList.argsArray[i][1];
+                                }
+                            } catch (err) {
+                                console.warn("No se pudo leer el objeto de imagen:", imgKey, err);
+                                continue;
+                            }
+
+                            if (imgObj) {
+                                try {
+                                    // Pasamos el nombre del documento y el número de página para incrustarlo en la imagen físicamente
+                                    const dataUrl = convertImgObjToDataURL(imgObj, pdfName, pageNum);
+                                    if (dataUrl) {
+                                        localImagesCount++;
+                                        const globalIndex = extractedImages.length + 1;
+                                        
+                                        // Generar nombre descriptivo con prefijo del PDF original
+                                        const imageName = `${pdfName.slice(0, 15).replace(/\s+/g, '_')}_img_${localImagesCount}.png`;
+
+                                        const imgInfo = {
+                                            id: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`, // ID único para gestión precisa
+                                            dataUrl: dataUrl,
+                                            name: imageName,
+                                            width: imgObj.width || (imgObj.bitmap ? imgObj.bitmap.width : 100),
+                                            height: imgObj.height || (imgObj.bitmap ? imgObj.bitmap.height : 100),
+                                            page: pageNum,
+                                            pdfName: pdfName,
+                                            index: globalIndex
+                                        };
+                                        
+                                        extractedImages.push(imgInfo);
+                                        appendImageToGrid(imgInfo);
+                                    }
+                                } catch (conversionErr) {
+                                    console.error("Error al convertir imagen a DataURL:", conversionErr);
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error(`Error procesando el PDF "${pdfName}":`, error);
+                throw error;
+            }
+        }
+
+        // Convertir la matriz de pixeles interna o bitmap del PDF.js a una URL de imagen descargable PNG
+        function convertImgObjToDataURL(imgObj, pdfName, pageNum) {
+            if (!imgObj) {
+                throw new Error("El objeto de imagen es inválido o nulo.");
+            }
+
+            let width = imgObj.width || 100;
+            let height = imgObj.height || 100;
+
+            if (imgObj.bitmap) {
+                width = imgObj.width || imgObj.bitmap.width;
+                height = imgObj.height || imgObj.bitmap.height;
+            }
+
+            // 1. Crear canvas temporal de dimensiones originales para pintar la imagen limpia
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = width;
+            tempCanvas.height = height;
+            const tempCtx = tempCanvas.getContext('2d');
+
+            if (imgObj instanceof HTMLImageElement || imgObj instanceof HTMLCanvasElement || (typeof ImageBitmap !== 'undefined' && imgObj instanceof ImageBitmap)) {
+                tempCtx.drawImage(imgObj, 0, 0);
+            } else if (imgObj.bitmap && (imgObj.bitmap instanceof HTMLImageElement || imgObj.bitmap instanceof HTMLCanvasElement || (typeof ImageBitmap !== 'undefined' && imgObj.bitmap instanceof ImageBitmap))) {
+                tempCtx.drawImage(imgObj.bitmap, 0, 0);
+            } else if (imgObj.data) {
+                const imgData = tempCtx.createImageData(width, height);
+                const data = imgData.data;
+                const srcData = imgObj.data;
+
+                if (srcData instanceof Uint8ClampedArray || srcData instanceof Uint8Array) {
+                    let destIndex = 0;
+                    if (srcData.length === width * height * 4) {
+                        data.set(srcData);
+                    } else if (srcData.length === width * height * 3) {
+                        for (let i = 0; i < srcData.length; i += 3) {
+                            data[destIndex++] = srcData[i];
+                            data[destIndex++] = srcData[i + 1];
+                            data[destIndex++] = srcData[i + 2];
+                            data[destIndex++] = 255;
+                        }
+                    } else {
+                        const expectedLength = width * height;
+                        if (srcData.length === expectedLength) {
+                            for (let i = 0; i < srcData.length; i++) {
+                                const val = srcData[i];
+                                data[destIndex++] = val;
+                                data[destIndex++] = val;
+                                data[destIndex++] = val;
+                                data[destIndex++] = 255;
+                            }
+                        } else {
+                            let srcIndex = 0;
+                            for (let i = 0; i < data.length; i += 4) {
+                                if (srcIndex < srcData.length) {
+                                    const val = srcData[srcIndex++];
+                                    data[i] = val;
+                                    data[i + 1] = val;
+                                    data[i + 2] = val;
+                                    data[i + 3] = 255;
+                                } else {
+                                    data[i + 3] = 0;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    let destIndex = 0;
+                    for (let i = 0; i < srcData.length && destIndex < data.length; i += 3) {
+                        data[destIndex++] = srcData[i] || 0;
+                        data[destIndex++] = srcData[i + 1] || 0;
+                        data[destIndex++] = srcData[i + 2] || 0;
+                        data[destIndex++] = 255;
+                    }
+                }
+                tempCtx.putImageData(imgData, 0, 0);
+            } else {
+                throw new Error("El formato de la imagen no contiene datos legibles.");
+            }
+
+            // 2. Crear el canvas definitivo
+            if (footerEnabled) {
+                const footerHeight = Math.max(35, Math.round(width * 0.065)); 
+                const finalCanvas = document.createElement('canvas');
+                finalCanvas.width = width;
+                finalCanvas.height = height + footerHeight;
+
+                const ctx = finalCanvas.getContext('2d');
+                ctx.drawImage(tempCanvas, 0, 0);
+
+                ctx.fillStyle = '#000000';
+                ctx.fillRect(0, height, width, footerHeight);
+
+                const borderSize = Math.max(1, Math.round(footerHeight * 0.05));
+                ctx.fillStyle = '#f97316';
+                ctx.fillRect(0, height, width, borderSize);
+
+                const fontSize = Math.max(11, Math.round(footerHeight * 0.35));
+                ctx.fillStyle = '#ffffff';
+                ctx.font = `bold ${fontSize}px "IBM Plex Mono", monospace`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                const pageLabel = `PAG: ${pageNum} | DOC: `;
+                const averageCharWidth = fontSize * 0.6;
+                const totalMaxChars = Math.max(25, Math.floor(width / averageCharWidth));
+                const reservedChars = pageLabel.length;
+                const maxDocChars = Math.max(10, totalMaxChars - reservedChars);
+                
+                const safePdfName = pdfName.length > maxDocChars ? pdfName.substring(0, maxDocChars - 3) + '...' : pdfName;
+                const labelText = `${pageLabel}${safePdfName}`;
+                const textY = height + (footerHeight / 2) + (borderSize / 2);
+
+                ctx.fillText(labelText, width / 2, textY);
+
+                return finalCanvas.toDataURL('image/png');
+            } else {
+                return tempCanvas.toDataURL('image/png');
+            }
+        }
+
+        // Actualizar el estado de progreso en la interfaz sin rotaciones (usando pulsación/parpadeo)
+        function updateProgress(percent, text) {
+            progressBar.style.width = `${percent}%`;
+            progressPercent.textContent = `${percent}%`;
+            progressText.innerHTML = `<span class="inline-block w-2.5 h-2.5 rounded-full bg-orange-500 animate-pulse"></span> ${text}`;
+        }
+
+        // ═══════════════════════════════════════════
+        // ELIMINAR IMAGEN INDIVIDUAL
+        // ═══════════════════════════════════════════
+        function handleDeleteImage(imgInfo) {
+            // Eliminar del array global usando el ID único
+            extractedImages = extractedImages.filter(item => item.id !== imgInfo.id);
+            
+            // Animar y remover la tarjeta del DOM
+            const cardToRemove = imagesGrid.querySelector(`[data-uid="${imgInfo.id}"]`);
+            if (cardToRemove) {
+                cardToRemove.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
+                cardToRemove.style.opacity = '0';
+                cardToRemove.style.transform = 'scale(0.95)';
+                setTimeout(() => cardToRemove.remove(), 200);
+            }
+            
+            // Actualizar UI y contadores
+            updateResultsCount();
+            showToast("Imagen eliminada correctamente", "info");
+        }
+
+        function updateResultsCount() {
+            imagesCountText.textContent = `${extractedImages.length} imágenes en cola para descarga.`;
+            
+            if (extractedImages.length === 0) {
+                previewSection.classList.add('hidden');
+                resultsSummary.classList.add('hidden');
+                noImagesAlert.classList.remove('hidden');
+            } else {
+                previewSection.classList.remove('hidden');
+                resultsSummary.classList.remove('hidden');
+                noImagesAlert.classList.add('hidden');
+            }
+        }
+
+        // Insertar dinámicamente cada miniatura extraída en la galería
+        function appendImageToGrid(imgInfo) {
+            const card = document.createElement('div');
+            card.className = 'group relative bg-neutral-950 border border-neutral-900 rounded-xl overflow-hidden hover:border-orange-500 hover:shadow-lg hover:shadow-orange-500/5 transition-all duration-300 fade-in';
+            card.setAttribute('data-uid', imgInfo.id); // ID para gestión precisa
+            
+            const originDocName = imgInfo.pdfName.length > 15 ? imgInfo.pdfName.substring(0, 13) + '..' : imgInfo.pdfName;
+            const hasFooter = footerEnabled;
+            const footerLabel = hasFooter 
+                ? `PÁG ${imgInfo.page} | ${originDocName}` 
+                : `PÁG ${imgInfo.page}`;
+
+            card.innerHTML = `
+                <!-- Contenedor de la Imagen con Aspect Ratio controlado -->
+                <div class="aspect-square bg-neutral-900/40 flex items-center justify-center p-2 overflow-hidden relative border-b border-neutral-900">
+                    <img src="${imgInfo.dataUrl}" alt="${imgInfo.name}" class="max-w-full max-h-full object-contain group-hover:scale-[1.03] transition-transform duration-300" />
+                    <!-- Badge del Número de Página en la interfaz -->
+                    <span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/90 text-[8px] font-bold text-orange-400 tracking-wider border border-neutral-900">
+                        ${footerLabel}
+                    </span>
+                    <!-- Dimensiones -->
+                    <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/95 text-[8px] text-neutral-400 border border-neutral-900">
+                        ${imgInfo.width}x${imgInfo.height}${hasFooter ? '+' : ''}
+                    </span>
+                </div>
+                
+                <!-- Barra inferior de acciones -->
+                <div class="p-2 bg-neutral-950 flex items-center justify-between gap-1">
+                    <div class="truncate">
+                        <p class="text-[10px] font-medium text-neutral-400 truncate" title="${imgInfo.name}">${imgInfo.name}</p>
+                    </div>
+                    <div class="flex items-center gap-1">
+                        <button class="download-single-btn p-1.5 rounded-lg bg-neutral-900 text-neutral-400 hover:text-black hover:bg-orange-500 transition-all flex items-center justify-center flex-shrink-0 border border-neutral-800 hover:border-orange-500" title="Descargar esta imagen">
+                            <i data-lucide="download" class="w-3 h-3"></i>
+                        </button>
+                        <button class="delete-single-btn p-1.5 rounded-lg bg-neutral-900 text-neutral-400 hover:text-red-500 hover:bg-red-950/20 transition-all flex items-center justify-center flex-shrink-0 border border-neutral-800 hover:border-red-500" title="Eliminar esta imagen">
+                            <i data-lucide="trash-2" class="w-3 h-3"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            // Configurar eventos de botones
+            const downloadBtn = card.querySelector('.download-single-btn');
+            downloadBtn.addEventListener('click', (e) => { e.stopPropagation(); downloadIndividualImage(imgInfo); });
+
+            const deleteBtn = card.querySelector('.delete-single-btn');
+            deleteBtn.addEventListener('click', (e) => { e.stopPropagation(); handleDeleteImage(imgInfo); });
+
+            imagesGrid.appendChild(card);
+            lucide.createIcons();
+        }
+
+        // Descarga individual de imagen mediante etiqueta 'a' fantasma
+        function downloadIndividualImage(imgInfo) {
+            const link = document.createElement('a');
+            link.href = imgInfo.dataUrl;
+            link.download = imgInfo.name;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast(`Descargando ${imgInfo.name}...`, 'success');
+        }
+
+        // Empaquetar y descargar todas las imágenes extraídas como un archivo comprimido .ZIP
+        downloadZipBtn.addEventListener('click', async () => {
+            if (extractedImages.length === 0) return;
+
+            try {
+                downloadZipBtn.disabled = true;
+                const originalContent = downloadZipBtn.innerHTML;
+                downloadZipBtn.innerHTML = `<span class="inline-block w-2 h-2 rounded-full bg-black animate-pulse mr-2"></span> Generando ZIP...`;
+
+                const zip = new JSZip();
+                
+                // Añadir SOLO las imágenes que quedan en el array (las no eliminadas)
+                extractedImages.forEach((img) => {
+                    const base64Data = img.dataUrl.split(',')[1];
+                    zip.file(img.name, base64Data, {base64: true});
+                });
+
+                const content = await zip.generateAsync({type: "blob"});
+                
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(content);
+                link.download = `imagenes_extraidas_pdf.zip`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+
+                const footerDesc = footerEnabled ? "con footer de metadatos" : "limpias (sin footer)";
+                showToast(`¡Archivo .ZIP descargado con éxito! ${extractedImages.length} imágenes ${footerDesc}.`, "success");
+
+                downloadZipBtn.disabled = false;
+                downloadZipBtn.innerHTML = originalContent;
+                lucide.createIcons();
+
+            } catch (zipErr) {
+                console.error("Error al generar el empaquetado ZIP:", zipErr);
+                showToast("Ocurrió un error al preparar la descarga masiva.", "error");
+                
+                downloadZipBtn.disabled = false;
+                downloadZipBtn.innerHTML = `<i data-lucide="download-cloud" class="w-4 h-4 text-black"></i> Descargar Todo en .ZIP`;
+                lucide.createIcons();
+            }
+        });
+    </script>
+</body>
+</html>
