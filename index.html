@@ -106,6 +106,42 @@
         .google-toggle-wrapper.active .google-toggle-track::after {
             background: radial-gradient(circle at center, rgba(249,115,22,0.15) 0%, transparent 70%);
         }
+
+        /* ═══════════════════════════════════════════
+           FORMAT SELECTOR - Estilo Google Segmented
+           ═══════════════════════════════════════════ */
+        .format-toggle-group {
+            display: flex;
+            background-color: #1a1a1e;
+            border-radius: 8px;
+            border: 1.5px solid #2d2d30;
+            overflow: hidden;
+        }
+
+        .format-btn {
+            padding: 6px 14px;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            transition: all 0.2s ease;
+            cursor: pointer;
+            user-select: none;
+            border: none;
+            background: transparent;
+            color: #71717a;
+        }
+
+        .format-btn:hover {
+            background-color: #27272a;
+            color: #d4d4d8;
+        }
+
+        .format-btn.active {
+            background-color: #f97316;
+            color: #000000;
+            box-shadow: 0 2px 4px rgba(249, 115, 22, 0.3);
+        }
     </style>
 </head>
 <body class="bg-black text-neutral-200 min-h-screen flex flex-col selection:bg-orange-600 selection:text-white">
@@ -136,9 +172,9 @@
     <main class="flex-grow max-w-6xl w-full mx-auto px-4 py-8 flex flex-col justify-start">
 
         <!-- ═══════════════════════════════════════════
-             BARRA DE OPCIONES - Toggle Footer
+             BARRA DE OPCIONES - Toggle Footer & Formato
              ═══════════════════════════════════════════ -->
-        <div id="optionsBar" class="bg-neutral-950 border border-neutral-800 rounded-xl p-4 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 fade-in">
+        <div id="optionsBar" class="bg-neutral-950 border border-neutral-800 rounded-xl p-4 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 fade-in">
             <div class="flex items-center gap-3">
                 <div class="p-2 rounded-lg bg-neutral-900 text-orange-500 border border-neutral-800">
                     <i data-lucide="settings" class="w-4 h-4"></i>
@@ -146,13 +182,24 @@
                 <span class="text-[11px] font-semibold text-neutral-300 uppercase tracking-wider">Opciones de extracción</span>
             </div>
 
-            <!-- Toggle estilo Google para activar/desactivar el footer -->
-            <label id="footerToggle" class="google-toggle-wrapper active" title="Activar o desactivar el pie de página con metadatos (página y nombre del documento)">
-                <span class="text-[10px] text-neutral-400 font-medium uppercase tracking-wider">Footer IA</span>
-                <div class="google-toggle-track">
-                    <div class="google-toggle-thumb"></div>
+            <div class="flex flex-wrap items-center gap-6 sm:gap-8">
+                <!-- Toggle Footer IA -->
+                <label id="footerToggle" class="google-toggle-wrapper active" title="Activar o desactivar el pie de página con metadatos (página y nombre del documento)">
+                    <span class="text-[10px] text-neutral-400 font-medium uppercase tracking-wider">Footer IA</span>
+                    <div class="google-toggle-track">
+                        <div class="google-toggle-thumb"></div>
+                    </div>
+                </label>
+
+                <!-- Selector de Formato PNG / JPEG -->
+                <div class="flex items-center gap-3">
+                    <span class="text-[10px] text-neutral-500 font-medium uppercase tracking-wider">Formato</span>
+                    <div class="format-toggle-group">
+                        <button id="formatPngBtn" class="format-btn active" data-format="png">PNG</button>
+                        <button id="formatJpegBtn" class="format-btn" data-format="jpeg">JPEG</button>
+                    </div>
                 </div>
-            </label>
+            </div>
         </div>
 
         <!-- Tarjeta de Arrastre y Soltar Archivo (Soporta múltiples archivos) -->
@@ -316,8 +363,86 @@
             }
         });
 
+        // ═══════════════════════════════════════════
+        // FORMATO DE DESCARGA - PNG / JPEG
+        // ═══════════════════════════════════════════
+        let exportFormat = 'png'; // 'png' o 'jpeg'
+        const formatPngBtn = document.getElementById('formatPngBtn');
+        const formatJpegBtn = document.getElementById('formatJpegBtn');
+
+        function updateFormatUI() {
+            formatPngBtn.classList.toggle('active', exportFormat === 'png');
+            formatJpegBtn.classList.toggle('active', exportFormat === 'jpeg');
+        }
+
+        function setExportFormat(format) {
+            if (exportFormat === format || extractedImages.length === 0) {
+                exportFormat = format;
+                updateFormatUI();
+                return;
+            }
+
+            const oldFormat = exportFormat;
+            exportFormat = format;
+            updateFormatUI();
+
+            showToast(`Convirtiendo ${extractedImages.length} imágenes a formato ${format.toUpperCase()}...`, 'info');
+            regenerateImageFormats(oldFormat, format);
+        }
+
+        async function regenerateImageFormats(oldFmt, newFmt) {
+            for (let i = 0; i < extractedImages.length; i++) {
+                const img = extractedImages[i];
+                
+                if (newFmt === 'jpeg' && !img.jpegDataUrl) {
+                    img.jpegDataUrl = await pngToJpeg(img.pngDataUrl);
+                    img.name = img.name.replace(/\.png$/, '.jpg');
+                } else if (newFmt === 'png' && img.jpegDataUrl) {
+                    // Opcional: liberar memoria si se vuelve a PNG, o mantener caché para cambio rápido
+                    // img.jpegDataUrl = null; 
+                }
+
+                // Actualizar preview en la cuadrícula
+                const card = imagesGrid.querySelector(`[data-uid="${img.id}"]`);
+                if (card) {
+                    const imgEl = card.querySelector('img');
+                    if (imgEl) imgEl.src = img.dataUrl;
+                    
+                    const nameEl = card.querySelector('.truncate p');
+                    if (nameEl) nameEl.textContent = img.name;
+                }
+
+                // Yield para no bloquear la UI
+                if (i % 15 === 0) await new Promise(r => setTimeout(r, 0));
+            }
+            showToast(`Formato de exportación cambiado a ${newFmt.toUpperCase()}`, 'success');
+        }
+
+        function pngToJpeg(dataUrl) {
+            return new Promise(resolve => {
+                const img = new Image();
+                img.onload = () => {
+                    const c = document.createElement('canvas');
+                    c.width = img.naturalWidth;
+                    c.height = img.naturalHeight;
+                    const ctx = c.getContext('2d');
+                    
+                    // ✅ CAMBIO: Fondo blanco para evitar transparencias negras en JPEG
+                    ctx.fillStyle = '#ffffff'; 
+                    ctx.fillRect(0, 0, c.width, c.height);
+                    
+                    ctx.drawImage(img, 0, 0);
+                    resolve(c.toDataURL('image/jpeg', 0.92)); // Calidad 92% (buen equilibrio tamaño/calidad)
+                };
+                img.src = dataUrl;
+            });
+        }
+
+        formatPngBtn.addEventListener('click', () => setExportFormat('png'));
+        formatJpegBtn.addEventListener('click', () => setExportFormat('jpeg'));
+
         // Estado global de la sesión
-        let extractedImages = []; // Colección de imágenes {id, dataUrl, name, width, height, page, pdfName}
+        let extractedImages = []; // Colección de imágenes {id, pngDataUrl, jpegDataUrl, name, width, height, page, pdfName}
         let currentProcessActive = false;
         let cancelRequested = false;
 
@@ -579,12 +704,15 @@
                                         localImagesCount++;
                                         const globalIndex = extractedImages.length + 1;
                                         
-                                        // Generar nombre descriptivo con prefijo del PDF original
-                                        const imageName = `${pdfName.slice(0, 15).replace(/\s+/g, '_')}_img_${localImagesCount}.png`;
+                                        // Generar nombre descriptivo con prefijo del PDF original y extensión según formato actual
+                                        const ext = exportFormat === 'jpeg' ? '.jpg' : '.png';
+                                        const imageName = `${pdfName.slice(0, 15).replace(/\s+/g, '_')}_img_${localImagesCount}${ext}`;
 
                                         const imgInfo = {
                                             id: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`, // ID único para gestión precisa
-                                            dataUrl: dataUrl,
+                                            pngDataUrl: dataUrl,
+                                            jpegDataUrl: null,
+                                            get dataUrl() { return exportFormat === 'jpeg' ? (this.jpegDataUrl || this.pngDataUrl) : this.pngDataUrl; },
                                             name: imageName,
                                             width: imgObj.width || (imgObj.bitmap ? imgObj.bitmap.width : 100),
                                             height: imgObj.height || (imgObj.bitmap ? imgObj.bitmap.height : 100),
@@ -705,23 +833,26 @@
                 ctx.fillStyle = '#f97316';
                 ctx.fillRect(0, height, width, borderSize);
 
+                // TEXTO ALINEADO A LA IZQUIERDA (CORRECCIÓN)
                 const fontSize = Math.max(11, Math.round(footerHeight * 0.35));
                 ctx.fillStyle = '#ffffff';
                 ctx.font = `bold ${fontSize}px "IBM Plex Mono", monospace`;
-                ctx.textAlign = 'center';
+                ctx.textAlign = 'left'; 
                 ctx.textBaseline = 'middle';
 
-                const pageLabel = `PAG: ${pageNum} | DOC: `;
+                const paddingX = 4; 
+                const availableWidth = width - (paddingX * 2); 
                 const averageCharWidth = fontSize * 0.6;
-                const totalMaxChars = Math.max(25, Math.floor(width / averageCharWidth));
-                const reservedChars = pageLabel.length;
-                const maxDocChars = Math.max(10, totalMaxChars - reservedChars);
-                
+                const totalMaxChars = Math.max(15, Math.floor(availableWidth / averageCharWidth));
+
+                const pageLabel = `PAG: ${pageNum} | DOC: `;
+                const maxDocChars = Math.max(8, totalMaxChars - pageLabel.length);
+
                 const safePdfName = pdfName.length > maxDocChars ? pdfName.substring(0, maxDocChars - 3) + '...' : pdfName;
                 const labelText = `${pageLabel}${safePdfName}`;
                 const textY = height + (footerHeight / 2) + (borderSize / 2);
 
-                ctx.fillText(labelText, width / 2, textY);
+                ctx.fillText(labelText, paddingX, textY);
 
                 return finalCanvas.toDataURL('image/png');
             } else {
